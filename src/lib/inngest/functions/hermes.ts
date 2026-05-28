@@ -24,6 +24,23 @@ export const hermesSkrivMeldinger = inngest.createFunction(
       return { skipped: true, reason: "missing_leadliste" };
     }
 
+    // Vent til 09:30 norsk tid (07:30 UTC sommertid) — beste tidspunkt for cold outreach
+    await step.run("vent-til-optimal-sendtid", async () => {
+      const now = new Date();
+      const target = new Date(now);
+      // 07:30 UTC = 09:30 CEST / 08:30 CET
+      target.setUTCHours(7, 30, 0, 0);
+      // Hvis 09:30 allerede er passert i dag, send nå (Nova kjørte rett etter 07:00)
+      if (now >= target) return { skip: true, reason: "already_past_0930" };
+      return { skip: false, waitUntil: target.toISOString() };
+    }).then(async (res) => {
+      if (!(res as { skip: boolean }).skip) {
+        const target = new Date();
+        target.setUTCHours(7, 30, 0, 0);
+        await step.sleepUntil("sov-til-0930", target);
+      }
+    });
+
     const output = await step.run("hermes-skriver", async () => {
       return hermes.run({ data: { leadliste: p.leadliste } }, ctx);
     });

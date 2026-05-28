@@ -11,7 +11,7 @@ export const novaProspektering = inngest.createFunction(
     name: "Nova · Daglig prospektering",
     retries: 2,
   },
-  { cron: "0 7 * * 1-5" }, // Mandag-fredag kl 07:00
+  { cron: "0 7 * * 2-4" }, // Tirsdag-torsdag kl 07:00 — beste dager for cold outreach
   async ({ step }) => {
     const { ctx, runId, logs, persistRun, isHalted } = makeCtx("nova");
 

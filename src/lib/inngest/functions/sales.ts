@@ -35,19 +35,19 @@ export const titanDagligOppfolging = inngest.createFunction(
   }
 );
 
-// ─── Hjelpefunksjon: neste mandag kl. 09:00 norsk ────────────────────────
-function nesteMandag(): Date {
+// ─── Hjelpefunksjon: neste tirsdag kl. 09:30 norsk ──────────────────────
+function nesteTirsdag(): Date {
   const now = new Date();
-  // Konverter til norsk tid (UTC+1/+2) for korrekt dagberegning
-  const dag = now.getUTCDay(); // 0=søn, 1=man, ..., 6=lør
-  const dagerTilMandag = dag === 1 ? 7 : (8 - dag) % 7; // aldri 0 — alltid fremover
-  const mandag = new Date(now);
-  mandag.setUTCDate(now.getUTCDate() + dagerTilMandag);
-  mandag.setUTCHours(7, 0, 0, 0); // 07:00 UTC = 09:00 norsk (sommertid)
-  return mandag;
+  const dag = now.getUTCDay(); // 0=søn, 1=man, 2=tir, ..., 6=lør
+  // Tirsdag = dag 2. Finn dager til neste tirsdag (alltid fremover, aldri 0)
+  const dagerTilTirsdag = dag < 2 ? 2 - dag : 9 - dag;
+  const tirsdag = new Date(now);
+  tirsdag.setUTCDate(now.getUTCDate() + dagerTilTirsdag);
+  tirsdag.setUTCHours(7, 30, 0, 0); // 07:30 UTC = 09:30 norsk (sommertid)
+  return tirsdag;
 }
 
-// Titan aktiveres når Hermes har sendt outreach — planlegger oppfølger til neste mandag
+// Titan aktiveres når Hermes har sendt outreach — planlegger oppfølger til neste tirsdag
 export const titanOppfolgingEtterHermes = inngest.createFunction(
   { id: "titan-etter-hermes", name: "Titan · Planlegg oppfølger til neste mandag", retries: 1 },
   { event: "hermes/outreach.sent" },
@@ -57,7 +57,7 @@ export const titanOppfolgingEtterHermes = inngest.createFunction(
     if (await step.run("sjekk-kill-switch", isHalted)) return { skipped: true };
 
     // Sov til neste mandag kl. 09:00 norsk
-    const sendTidspunkt = nesteMandag();
+    const sendTidspunkt = nesteTirsdag();
     await step.sleepUntil("vent-til-mandag", sendTidspunkt);
 
     // Send event til Hermes om å sende oppfølger
