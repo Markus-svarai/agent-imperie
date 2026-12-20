@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -31,6 +31,7 @@ import {
 import Link from "next/link";
 import { cn, formatRelative } from "@/lib/utils";
 import { DEPARTMENTS } from "@/lib/departments";
+import { createDashboardRefresh } from "@/lib/dashboard/refresh";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -142,35 +143,65 @@ export default function DashboardPage() {
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetch_ = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const headers: Record<string, string> = {};
-      const secret = process.env.NEXT_PUBLIC_DASHBOARD_SECRET;
-      if (secret) headers["Authorization"] = `Bearer ${secret}`;
-      const res = await fetch("/api/dashboard/stats", { headers });
-      if (res.ok) {
-        const json = await res.json() as DashboardData;
-        setData(json);
-        setLastRefresh(new Date());
-      }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refreshRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
-    void fetch_();
-    const interval = setInterval(() => void fetch_(true), 30_000);
-    return () => clearInterval(interval);
-  }, [fetch_]);
+    const polling = createDashboardRefresh({
+      isVisible: () => document.visibilityState === "visible",
+      async refresh(signal) {
+        setRefreshing(true);
+        try {
+          const headers: Record<string, string> = {};
+          const secret = process.env.NEXT_PUBLIC_DASHBOARD_SECRET;
+          if (secret) headers["Authorization"] = `Bearer ${secret}`;
+          const res = await fetch("/api/dashboard/stats", { headers, signal });
+          if (!res.ok) throw new Error("Kunne ikke hente tallene");
+          const json = await res.json() as DashboardData;
+          if (signal.aborted) return;
+          setData(json);
+          setLastRefresh(new Date());
+          setRefreshFailed(false);
+        } catch {
+          if (!signal.aborted) setRefreshFailed(true);
+        } finally {
+          if (!signal.aborted) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      },
+    });
+    refreshRef.current = polling.refreshNow;
+    document.addEventListener("visibilitychange", polling.visibilityChanged);
+    polling.visibilityChanged();
+    return () => {
+      document.removeEventListener("visibilitychange", polling.visibilityChanged);
+      refreshRef.current = null;
+      polling.stop();
+    };
+  }, []);
 
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="size-6 animate-spin text-fg-muted" />
+      </div>
+    );
+  }
+
+  if (!data && refreshFailed) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm">
+        <p role="status">Kunne ikke hente tallene fra SvarAI.</p>
+        <button
+          type="button"
+          onClick={() => void refreshRef.current?.()}
+          disabled={refreshing}
+          className="rounded-lg border border-border px-3 py-1.5"
+        >
+          {refreshing ? "Prøver igjen …" : "Prøv igjen"}
+        </button>
       </div>
     );
   }
@@ -213,16 +244,21 @@ export default function DashboardPage() {
             </span>
           )}
           <button
-            onClick={() => void fetch_(true)}
+            onClick={() => void refreshRef.current?.()}
             disabled={refreshing}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs text-fg-muted hover:text-fg hover:bg-bg-elevated transition-colors"
           >
             <RefreshCw className={cn("size-3", refreshing && "animate-spin")} />
-            Refresh
+            Oppdater
           </button>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-status-ok/30 bg-status-ok/5 text-xs text-status-ok font-medium">
-            <span className="size-1.5 rounded-full bg-status-ok animate-pulse" />
-            Live
+          <div
+            role="status"
+            className={cn(
+              "rounded-lg border px-2.5 py-1.5 text-xs font-medium",
+              refreshFailed ? "border-border text-fg-muted" : "border-status-ok/30 text-status-ok"
+            )}
+          >
+            {refreshFailed ? "Viser sist hentede tall" : "Automatisk oppdatering"}
           </div>
         </div>
       </div>
